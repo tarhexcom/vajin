@@ -19,7 +19,7 @@ class ColabNotebookTests(unittest.TestCase):
         self.assertIn("PVS_COLAB_PROXY_ORIGIN", source)
         self.assertIn("PVS_DATA_DIR", source)
         self.assertIn("uv", source)
-        self.assertIn("python install", source)
+        self.assertIn("UV_BIN, 'python', 'install', '3.12'", source)
         self.assertIn("3.12", source)
         self.assertIn("COLAB_PYTHON", source)
         markdown = "\n".join(

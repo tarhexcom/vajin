@@ -71,6 +71,17 @@ class OmniVoiceRuntimePathTests(unittest.TestCase):
             self.assertNotEqual(provisioner.call_args_list[0].args[2], data_path / "omnivoice-runtimes")
 
 
+class LauncherHostTests(unittest.TestCase):
+    def test_bind_host_defaults_to_loopback_and_can_be_overridden_for_colab(self):
+        from scripts.launcher import bind_host
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('PVS_HOST', None)
+            self.assertEqual(bind_host(), '127.0.0.1')
+        with patch.dict(os.environ, {'PVS_HOST': '0.0.0.0'}):
+            self.assertEqual(bind_host(), '0.0.0.0')
+
+
 class LauncherTests(unittest.TestCase):
     def test_start_does_not_open_an_older_studio(self):
         from scripts.launcher import serve
