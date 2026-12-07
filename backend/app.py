@@ -145,7 +145,12 @@ def create_app(request_shutdown=None):
 
     pending = Storage(data_directory())
     model = Provisioner(pending.path / "models")
-    omni_variants = {key: OmniProvisioner(pending.path / "models" / key, key, pending.path / "omnivoice-runtimes")
+    # Keep executable OmniVoice virtual environments on the local runtime when
+    # a notebook uses mounted Drive for persistent model/data storage. Drive
+    # FUSE does not provide normal local-filesystem semantics for venvs.
+    omni_runtime_root = Path(os.environ.get("PVS_OMNIVOICE_RUNTIME_DIR", pending.path / "omnivoice-runtimes")).expanduser()
+    omni_runtime_root.mkdir(parents=True, exist_ok=True)
+    omni_variants = {key: OmniProvisioner(pending.path / "models" / key, key, omni_runtime_root)
                      for key in PACKAGES}
     provisioners = {CHATTERBOX_ID: model, **omni_variants}
     generator = Generator(model, pending, omni_variants)

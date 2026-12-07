@@ -53,6 +53,24 @@ class RuntimeDetailsTests(unittest.TestCase):
                 self.assertIn("torch==2.6.0", details["packages"])
 
 
+class OmniVoiceRuntimePathTests(unittest.TestCase):
+    def test_runtime_environment_can_be_kept_outside_drive_data(self):
+        from backend.app import create_app
+
+        with tempfile.TemporaryDirectory() as folder:
+            data_path = Path(folder) / "drive-data"
+            runtime_path = Path(folder) / "local-runtime"
+            with patch.dict(os.environ, {
+                "PVS_DATA_DIR": str(data_path),
+                "PVS_OMNIVOICE_RUNTIME_DIR": str(runtime_path),
+            }):
+                with patch("backend.app.OmniProvisioner") as provisioner:
+                    create_app()
+            self.assertTrue(runtime_path.is_dir())
+            self.assertEqual(provisioner.call_args_list[0].args[2], runtime_path)
+            self.assertNotEqual(provisioner.call_args_list[0].args[2], data_path / "omnivoice-runtimes")
+
+
 class LauncherTests(unittest.TestCase):
     def test_start_does_not_open_an_older_studio(self):
         from scripts.launcher import serve
