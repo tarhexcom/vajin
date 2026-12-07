@@ -183,10 +183,19 @@ def create_app(request_shutdown=None):
         local_hosts = {f"127.0.0.1:{PORT}", "127.0.0.1", f"localhost:{PORT}", "localhost"}
         trusted_colab_origin = bool(colab_proxy_origin) and origin == colab_proxy_origin
 
-        # Colab's authenticated port proxy may rewrite the upstream Host header.
-        # Trust a mismatching Host only for requests demonstrably coming from
-        # the configured app origin, or for browser same-origin/read-only
-        # navigation requests where browsers legitimately omit Origin.
+        # Google Colab's port proxy can rewrite Host to a loopback authority
+        # whose port differs from PVS_PORT. Accept loopback hostnames with any
+        # port only when this exact Colab session has explicitly configured
+        # PVS_COLAB_PROXY_ORIGIN. Do not trust arbitrary remote Host values.
+        host_name = host.rsplit(":", 1)[0].strip("[]").lower() if host.count(":") <= 1 else host.lower()
+        colab_loopback_host = (
+            bool(colab_proxy_origin)
+            and host_name in {"127.0.0.1", "localhost"}
+        )
+
+        # A browser may omit Origin on the initial top-level navigation or on
+        # same-origin fetches. Such requests are only trusted in the Colab
+        # session and still pass the normal token requirement for write methods.
         proxy_navigation = (
             bool(colab_proxy_origin)
             and request.method in {"GET", "HEAD"}
@@ -196,7 +205,6 @@ def create_app(request_shutdown=None):
         )
         proxy_same_origin_fetch = (
             bool(colab_proxy_origin)
-            and request.method in {"GET", "HEAD", "OPTIONS"}
             and fetch_site == "same-origin"
             and not origin
         )
@@ -204,10 +212,27 @@ def create_app(request_shutdown=None):
             host in local_hosts
             or (bool(colab_proxy_host) and host == colab_proxy_host)
             or trusted_colab_origin
+            or colab_loopback_host
             or proxy_navigation
             or proxy_same_origin_fetch
         )
         if not host_allowed:
+            # Log only to the private Colab runtime log for diagnosis; do not
+            # echo internal proxy headers back to the browser.
+            if colab_proxy_origin:
+                print(
+                    "Rejected Colab Host:",
+                    repr(host),
+                    "| Origin:",
+                    repr(origin),
+                    "| Fetch-Site:",
+                    repr(fetch_site),
+                    "| Fetch-Mode:",
+                    repr(fetch_mode),
+                    "| Fetch-Dest:",
+                    repr(fetch_dest),
+                    flush=True,
+                )
             return PlainTextResponse("Invalid host", 400)
 
         remote = fetch_site in {"cross-site", "same-site"}

@@ -151,6 +151,21 @@ class ApiTests(unittest.TestCase):
         })
         self.assertEqual(response.status_code, 200)
         response = client.get("/api/health", headers={
+            "Host": "localhost:8080",
+            "Sec-Fetch-Site": "same-origin",
+            "Sec-Fetch-Mode": "cors",
+            "Sec-Fetch-Dest": "empty",
+        })
+        self.assertEqual(response.status_code, 200)
+
+        # A write request with a rewritten loopback Host reaches token
+        # validation; the Host allowance does not bypass the session token.
+        response = client.post("/api/model/cancel", headers={
+            "Host": "127.0.0.1:8080",
+            "Sec-Fetch-Site": "same-origin",
+        })
+        self.assertEqual(response.status_code, 403)
+        response = client.get("/api/health", headers={
             "Host": "internal-colab-upstream",
             "Sec-Fetch-Site": "cross-site",
             "Sec-Fetch-Mode": "navigate",
