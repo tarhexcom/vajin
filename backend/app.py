@@ -192,7 +192,6 @@ def create_app(request_shutdown=None):
             and request.method in {"GET", "HEAD"}
             and fetch_mode == "navigate"
             and fetch_dest in {"document", "iframe"}
-            and fetch_site in {"none", "same-origin"}
             and not origin
         )
         proxy_same_origin_fetch = (

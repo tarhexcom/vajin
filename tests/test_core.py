@@ -152,7 +152,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         response = client.get("/api/health", headers={
             "Host": "internal-colab-upstream",
-            "Sec-Fetch-Site": "none",
+            "Sec-Fetch-Site": "cross-site",
             "Sec-Fetch-Mode": "navigate",
             "Sec-Fetch-Dest": "document",
         })
