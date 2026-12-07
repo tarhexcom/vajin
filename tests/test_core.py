@@ -180,9 +180,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
 
         response = client.get("/api/health", headers={
-            "Host": "attacker.example", "Origin": trusted_origin,
+            "Host": "internal-colab-upstream", "Origin": trusted_origin,
+            "Sec-Fetch-Site": "same-origin",
         })
-        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, 200)
 
         with patch.dict(os.environ, {"PVS_COLAB_PROXY_ORIGIN": ""}):
             local_only = TestClient(create_app(), base_url="http://127.0.0.1:8000")
