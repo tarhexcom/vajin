@@ -133,13 +133,38 @@ class ApiTests(unittest.TestCase):
 
         # Colab's top-level link navigation can omit Origin; only a read-only
         # document GET is accepted in that case.
+        # Colab can rewrite the Host header on requests through its port proxy.
+        # The exact configured Origin must still be required for proxied API fetches.
         response = client.get("/api/health", headers={
-            "Host": "colab-proxy.example.googleusercontent.com",
-            "Sec-Fetch-Site": "cross-site",
+            "Host": "internal-colab-upstream",
+            "Origin": trusted_origin,
+            "Sec-Fetch-Site": "same-origin",
+        })
+        self.assertEqual(response.status_code, 200)
+
+        # Some same-origin GET fetches and top-level navigations omit Origin.
+        response = client.get("/api/health", headers={
+            "Host": "internal-colab-upstream",
+            "Sec-Fetch-Site": "same-origin",
+            "Sec-Fetch-Mode": "cors",
+            "Sec-Fetch-Dest": "empty",
+        })
+        self.assertEqual(response.status_code, 200)
+        response = client.get("/api/health", headers={
+            "Host": "internal-colab-upstream",
+            "Sec-Fetch-Site": "none",
             "Sec-Fetch-Mode": "navigate",
             "Sec-Fetch-Dest": "document",
         })
         self.assertEqual(response.status_code, 200)
+
+        # A host mismatch from a cross-site or unknown origin is still rejected.
+        response = client.get("/api/health", headers={
+            "Host": "internal-colab-upstream",
+            "Origin": "https://attacker.example",
+            "Sec-Fetch-Site": "cross-site",
+        })
+        self.assertEqual(response.status_code, 400)
 
         response = client.post("/api/model/cancel", headers={
             "Host": "colab-proxy.example.googleusercontent.com",

@@ -176,23 +176,42 @@ def create_app(request_shutdown=None):
     @app.middleware("http")
     async def local_only(request: Request, call_next):
         host = request.headers.get("host", "")
-        local_hosts = {f"127.0.0.1:{PORT}", "127.0.0.1", f"localhost:{PORT}", "localhost"}
-        host_allowed = host in local_hosts or (bool(colab_proxy_host) and host == colab_proxy_host)
-        if not host_allowed:
-            return PlainTextResponse("Invalid host", 400)
         origin = request.headers.get("origin")
+        fetch_site = request.headers.get("sec-fetch-site", "")
+        fetch_mode = request.headers.get("sec-fetch-mode", "")
+        fetch_dest = request.headers.get("sec-fetch-dest", "")
+        local_hosts = {f"127.0.0.1:{PORT}", "127.0.0.1", f"localhost:{PORT}", "localhost"}
         trusted_colab_origin = bool(colab_proxy_origin) and origin == colab_proxy_origin
-        remote = request.headers.get("sec-fetch-site") in {"cross-site", "same-site"}
-        # A browser may omit Origin on a top-level GET navigation from the
-        # Colab notebook. Permit only that read-only document request while
-        # the exact Colab proxy origin is configured; writes remain protected.
+
+        # Colab's authenticated port proxy may rewrite the upstream Host header.
+        # Trust a mismatching Host only for requests demonstrably coming from
+        # the configured app origin, or for browser same-origin/read-only
+        # navigation requests where browsers legitimately omit Origin.
         proxy_navigation = (
             bool(colab_proxy_origin)
             and request.method in {"GET", "HEAD"}
-            and request.headers.get("sec-fetch-mode") == "navigate"
-            and request.headers.get("sec-fetch-dest") in {"document", "iframe"}
+            and fetch_mode == "navigate"
+            and fetch_dest in {"document", "iframe"}
+            and fetch_site in {"none", "same-origin"}
             and not origin
         )
+        proxy_same_origin_fetch = (
+            bool(colab_proxy_origin)
+            and request.method in {"GET", "HEAD", "OPTIONS"}
+            and fetch_site == "same-origin"
+            and not origin
+        )
+        host_allowed = (
+            host in local_hosts
+            or (bool(colab_proxy_host) and host == colab_proxy_host)
+            or trusted_colab_origin
+            or proxy_navigation
+            or proxy_same_origin_fetch
+        )
+        if not host_allowed:
+            return PlainTextResponse("Invalid host", 400)
+
+        remote = fetch_site in {"cross-site", "same-site"}
         if (remote or (origin and origin != ORIGIN)) and not (trusted_colab_origin or proxy_navigation):
             return PlainTextResponse("Cross-origin requests are blocked", 403)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
