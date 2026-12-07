@@ -33,3 +33,10 @@ Web dependencies live in `.venv-web`. The engine uses `.venv`, which allows exis
 **Setup** offers Chatterbox Persian Expressive V2.5 and OmniVoice. Choose an OmniVoice package based on the displayed download size and recommended memory. Installed models can be selected in **Settings → Speech model**.
 
 [Model integration](docs/model-integration.md) · [OpenAPI documentation](http://127.0.0.1:8000/docs) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [MIT license](LICENSE)
+
+
+## Google Colab (experimental)
+
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tarhexcom/vajin/blob/colab/free-dual-engine/notebooks/Vajin_Colab_Free_Both_Engines.ipynb)
+
+See [the Persian Colab guide](docs/colab-fa.md) for experimental Google Colab Free support. This community integration keeps the original Vajin interface and exposes both Chatterbox and OmniVoice through their existing setup screens. GPU availability is not guaranteed.

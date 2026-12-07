@@ -88,6 +88,38 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/status", headers={"Host": "example.com"}).status_code, 400)
         self.assertEqual(self.client.post("/api/model/cancel").status_code, 403)
 
+    def test_colab_proxy_origin_is_opt_in_and_exact(self):
+        from fastapi.testclient import TestClient
+        from backend.app import create_app
+
+        trusted_origin = "https://colab-proxy.example.googleusercontent.com"
+        with patch.dict(os.environ, {"PVS_COLAB_PROXY_ORIGIN": trusted_origin}):
+            client = TestClient(create_app(), base_url="http://127.0.0.1:8000")
+        self.addCleanup(client.close)
+
+        response = client.get("/api/health", headers={
+            "Origin": trusted_origin, "Sec-Fetch-Site": "cross-site",
+        })
+        self.assertEqual(response.status_code, 200)
+
+        response = client.get("/api/health", headers={
+            "Origin": "https://attacker.example", "Sec-Fetch-Site": "cross-site",
+        })
+        self.assertEqual(response.status_code, 403)
+
+        response = client.get("/api/health", headers={
+            "Host": "attacker.example", "Origin": trusted_origin,
+        })
+        self.assertEqual(response.status_code, 400)
+
+        with patch.dict(os.environ, {"PVS_COLAB_PROXY_ORIGIN": ""}):
+            local_only = TestClient(create_app(), base_url="http://127.0.0.1:8000")
+        self.addCleanup(local_only.close)
+        response = local_only.get("/api/health", headers={
+            "Origin": trusted_origin, "Sec-Fetch-Site": "cross-site",
+        })
+        self.assertEqual(response.status_code, 403)
+
     def test_shutdown_returns_restart_command_and_opens_terminal_only_on_request(self):
         from fastapi.testclient import TestClient
         from backend.app import ROOT, create_app

@@ -8,6 +8,7 @@ import sys
 import wave
 from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -126,6 +127,22 @@ def open_restart_terminal(system: str) -> bool:
 
 
 def create_app(request_shutdown=None):
+    # Colab's port proxy is opt-in. Trust only the exact HTTPS origin returned
+    # by google.colab.kernel.proxyPort(), never a wildcard Host or Origin.
+    colab_proxy_origin = os.environ.get("PVS_COLAB_PROXY_ORIGIN", "").rstrip("/")
+    proxy_parts = urlsplit(colab_proxy_origin)
+    colab_proxy_valid = (
+        proxy_parts.scheme == "https"
+        and bool(proxy_parts.netloc)
+        and not proxy_parts.username
+        and not proxy_parts.password
+        and proxy_parts.path in {"", "/"}
+        and not proxy_parts.query
+        and not proxy_parts.fragment
+    )
+    colab_proxy_origin = colab_proxy_origin if colab_proxy_valid else ""
+    colab_proxy_host = proxy_parts.netloc if colab_proxy_valid else ""
+
     pending = Storage(data_directory())
     model = Provisioner(pending.path / "models")
     omni_variants = {key: OmniProvisioner(pending.path / "models" / key, key, pending.path / "omnivoice-runtimes")
@@ -153,11 +170,15 @@ def create_app(request_shutdown=None):
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
-        if request.headers.get("host") not in {f"127.0.0.1:{PORT}", "127.0.0.1"}:
+        host = request.headers.get("host", "")
+        local_hosts = {f"127.0.0.1:{PORT}", "127.0.0.1", f"localhost:{PORT}", "localhost"}
+        host_allowed = host in local_hosts or (bool(colab_proxy_host) and host == colab_proxy_host)
+        if not host_allowed:
             return PlainTextResponse("Invalid host", 400)
         origin = request.headers.get("origin")
+        trusted_colab_origin = bool(colab_proxy_origin) and origin == colab_proxy_origin
         remote = request.headers.get("sec-fetch-site") in {"cross-site", "same-site"}
-        if remote or (origin and origin != ORIGIN):
+        if (remote or (origin and origin != ORIGIN)) and not trusted_colab_origin:
             return PlainTextResponse("Cross-origin requests are blocked", 403)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             token = request.headers.get("x-studio-token", "")
