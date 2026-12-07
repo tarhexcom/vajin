@@ -46,6 +46,12 @@ def running():
     return active_studio() is not None
 
 
+def bind_host():
+    # Keep loopback as the default for desktop installs. Colab sets this to
+    # 0.0.0.0 so its kernel port proxy can reach the Uvicorn process.
+    return os.environ.get("PVS_HOST", "127.0.0.1")
+
+
 def setup():
     if not (3, 11) <= sys.version_info[:2] <= (3, 12):
         raise SystemExit("Install Python 3.11 from https://www.python.org/downloads/ and rerun setup.")
@@ -90,7 +96,7 @@ def serve(open_browser=True):
     from backend.app import create_app
     def request_shutdown():
         server.should_exit = True
-    server = uvicorn.Server(uvicorn.Config(create_app(request_shutdown), host="127.0.0.1", port=PORT,
+    server = uvicorn.Server(uvicorn.Config(create_app(request_shutdown), host=bind_host(), port=PORT,
                                            proxy_headers=False, server_header=False))
     try:
         server.run()

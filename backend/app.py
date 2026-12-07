@@ -8,6 +8,7 @@ import sys
 import wave
 from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -126,9 +127,30 @@ def open_restart_terminal(system: str) -> bool:
 
 
 def create_app(request_shutdown=None):
+    # Colab's port proxy is opt-in. Trust only the exact HTTPS origin returned
+    # by google.colab.kernel.proxyPort(), never a wildcard Host or Origin.
+    colab_proxy_origin = os.environ.get("PVS_COLAB_PROXY_ORIGIN", "").rstrip("/")
+    proxy_parts = urlsplit(colab_proxy_origin)
+    colab_proxy_valid = (
+        proxy_parts.scheme == "https"
+        and bool(proxy_parts.netloc)
+        and not proxy_parts.username
+        and not proxy_parts.password
+        and proxy_parts.path in {"", "/"}
+        and not proxy_parts.query
+        and not proxy_parts.fragment
+    )
+    colab_proxy_origin = colab_proxy_origin if colab_proxy_valid else ""
+    colab_proxy_host = proxy_parts.netloc if colab_proxy_valid else ""
+
     pending = Storage(data_directory())
     model = Provisioner(pending.path / "models")
-    omni_variants = {key: OmniProvisioner(pending.path / "models" / key, key, pending.path / "omnivoice-runtimes")
+    # Keep executable OmniVoice virtual environments on the local runtime when
+    # a notebook uses mounted Drive for persistent model/data storage. Drive
+    # FUSE does not provide normal local-filesystem semantics for venvs.
+    omni_runtime_root = Path(os.environ.get("PVS_OMNIVOICE_RUNTIME_DIR", pending.path / "omnivoice-runtimes")).expanduser()
+    omni_runtime_root.mkdir(parents=True, exist_ok=True)
+    omni_variants = {key: OmniProvisioner(pending.path / "models" / key, key, omni_runtime_root)
                      for key in PACKAGES}
     provisioners = {CHATTERBOX_ID: model, **omni_variants}
     generator = Generator(model, pending, omni_variants)
@@ -153,11 +175,68 @@ def create_app(request_shutdown=None):
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
-        if request.headers.get("host") not in {f"127.0.0.1:{PORT}", "127.0.0.1"}:
-            return PlainTextResponse("Invalid host", 400)
+        host = request.headers.get("host", "")
         origin = request.headers.get("origin")
-        remote = request.headers.get("sec-fetch-site") in {"cross-site", "same-site"}
-        if remote or (origin and origin != ORIGIN):
+        fetch_site = request.headers.get("sec-fetch-site", "")
+        fetch_mode = request.headers.get("sec-fetch-mode", "")
+        fetch_dest = request.headers.get("sec-fetch-dest", "")
+        local_hosts = {f"127.0.0.1:{PORT}", "127.0.0.1", f"localhost:{PORT}", "localhost"}
+        trusted_colab_origin = bool(colab_proxy_origin) and origin == colab_proxy_origin
+
+        # Google Colab's port proxy can rewrite Host to a loopback authority
+        # whose port differs from PVS_PORT. Accept loopback hostnames with any
+        # port only when this exact Colab session has explicitly configured
+        # PVS_COLAB_PROXY_ORIGIN. Do not trust arbitrary remote Host values.
+        host_name = host.rsplit(":", 1)[0].strip("[]").lower() if host.count(":") <= 1 else host.lower()
+        colab_loopback_host = (
+            bool(colab_proxy_origin)
+            and host_name in {"127.0.0.1", "localhost"}
+        )
+
+        # A browser may omit Origin on the initial top-level navigation or on
+        # same-origin fetches. Such requests are only trusted in the Colab
+        # session and still pass the normal token requirement for write methods.
+        proxy_navigation = (
+            bool(colab_proxy_origin)
+            and request.method in {"GET", "HEAD"}
+            and fetch_mode == "navigate"
+            and fetch_dest in {"document", "iframe"}
+            and not origin
+        )
+        proxy_same_origin_fetch = (
+            bool(colab_proxy_origin)
+            and fetch_site == "same-origin"
+            and not origin
+        )
+        host_allowed = (
+            host in local_hosts
+            or (bool(colab_proxy_host) and host == colab_proxy_host)
+            or trusted_colab_origin
+            or colab_loopback_host
+            or proxy_navigation
+            or proxy_same_origin_fetch
+        )
+        if not host_allowed:
+            # Log only to the private Colab runtime log for diagnosis; do not
+            # echo internal proxy headers back to the browser.
+            if colab_proxy_origin:
+                print(
+                    "Rejected Colab Host:",
+                    repr(host),
+                    "| Origin:",
+                    repr(origin),
+                    "| Fetch-Site:",
+                    repr(fetch_site),
+                    "| Fetch-Mode:",
+                    repr(fetch_mode),
+                    "| Fetch-Dest:",
+                    repr(fetch_dest),
+                    flush=True,
+                )
+            return PlainTextResponse("Invalid host", 400)
+
+        remote = fetch_site in {"cross-site", "same-site"}
+        if (remote or (origin and origin != ORIGIN)) and not (trusted_colab_origin or proxy_navigation):
             return PlainTextResponse("Cross-origin requests are blocked", 403)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             token = request.headers.get("x-studio-token", "")

@@ -53,6 +53,35 @@ class RuntimeDetailsTests(unittest.TestCase):
                 self.assertIn("torch==2.6.0", details["packages"])
 
 
+class OmniVoiceRuntimePathTests(unittest.TestCase):
+    def test_runtime_environment_can_be_kept_outside_drive_data(self):
+        from backend.app import create_app
+
+        with tempfile.TemporaryDirectory() as folder:
+            data_path = Path(folder) / "drive-data"
+            runtime_path = Path(folder) / "local-runtime"
+            with patch.dict(os.environ, {
+                "PVS_DATA_DIR": str(data_path),
+                "PVS_OMNIVOICE_RUNTIME_DIR": str(runtime_path),
+            }):
+                with patch("backend.app.OmniProvisioner") as provisioner:
+                    create_app()
+            self.assertTrue(runtime_path.is_dir())
+            self.assertEqual(provisioner.call_args_list[0].args[2], runtime_path)
+            self.assertNotEqual(provisioner.call_args_list[0].args[2], data_path / "omnivoice-runtimes")
+
+
+class LauncherHostTests(unittest.TestCase):
+    def test_bind_host_defaults_to_loopback_and_can_be_overridden_for_colab(self):
+        from scripts.launcher import bind_host
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('PVS_HOST', None)
+            self.assertEqual(bind_host(), '127.0.0.1')
+        with patch.dict(os.environ, {'PVS_HOST': '0.0.0.0'}):
+            self.assertEqual(bind_host(), '0.0.0.0')
+
+
 class LauncherTests(unittest.TestCase):
     def test_start_does_not_open_an_older_studio(self):
         from scripts.launcher import serve
@@ -87,6 +116,97 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/status", headers={"Origin": "https://example.com"}).status_code, 403)
         self.assertEqual(self.client.get("/api/status", headers={"Host": "example.com"}).status_code, 400)
         self.assertEqual(self.client.post("/api/model/cancel").status_code, 403)
+
+    def test_colab_proxy_origin_is_opt_in_and_exact(self):
+        from fastapi.testclient import TestClient
+        from backend.app import create_app
+
+        trusted_origin = "https://colab-proxy.example.googleusercontent.com"
+        with patch.dict(os.environ, {"PVS_COLAB_PROXY_ORIGIN": trusted_origin}):
+            client = TestClient(create_app(), base_url="http://127.0.0.1:8000")
+        self.addCleanup(client.close)
+
+        response = client.get("/api/health", headers={
+            "Origin": trusted_origin, "Sec-Fetch-Site": "cross-site",
+        })
+        self.assertEqual(response.status_code, 200)
+
+        # Colab's top-level link navigation can omit Origin; only a read-only
+        # document GET is accepted in that case.
+        # Colab can rewrite the Host header on requests through its port proxy.
+        # The exact configured Origin must still be required for proxied API fetches.
+        response = client.get("/api/health", headers={
+            "Host": "internal-colab-upstream",
+            "Origin": trusted_origin,
+            "Sec-Fetch-Site": "same-origin",
+        })
+        self.assertEqual(response.status_code, 200)
+
+        # Some same-origin GET fetches and top-level navigations omit Origin.
+        response = client.get("/api/health", headers={
+            "Host": "internal-colab-upstream",
+            "Sec-Fetch-Site": "same-origin",
+            "Sec-Fetch-Mode": "cors",
+            "Sec-Fetch-Dest": "empty",
+        })
+        self.assertEqual(response.status_code, 200)
+        response = client.get("/api/health", headers={
+            "Host": "localhost:8080",
+            "Sec-Fetch-Site": "same-origin",
+            "Sec-Fetch-Mode": "cors",
+            "Sec-Fetch-Dest": "empty",
+        })
+        self.assertEqual(response.status_code, 200)
+
+        # A write request with a rewritten loopback Host reaches token
+        # validation; the Host allowance does not bypass the session token.
+        response = client.post("/api/model/cancel", headers={
+            "Host": "127.0.0.1:8080",
+            "Sec-Fetch-Site": "same-origin",
+        })
+        self.assertEqual(response.status_code, 403)
+        response = client.get("/api/health", headers={
+            "Host": "internal-colab-upstream",
+            "Sec-Fetch-Site": "cross-site",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document",
+        })
+        self.assertEqual(response.status_code, 200)
+
+        # A host mismatch from a cross-site or unknown origin is still rejected.
+        response = client.get("/api/health", headers={
+            "Host": "internal-colab-upstream",
+            "Origin": "https://attacker.example",
+            "Sec-Fetch-Site": "cross-site",
+        })
+        self.assertEqual(response.status_code, 400)
+
+        response = client.post("/api/model/cancel", headers={
+            "Host": "colab-proxy.example.googleusercontent.com",
+            "Sec-Fetch-Site": "cross-site",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document",
+        })
+        self.assertEqual(response.status_code, 403)
+
+        response = client.get("/api/health", headers={
+            "Origin": "https://attacker.example", "Sec-Fetch-Site": "cross-site",
+        })
+        self.assertEqual(response.status_code, 403)
+
+        response = client.get("/api/health", headers={
+            "Host": "internal-colab-upstream", "Origin": trusted_origin,
+            "Sec-Fetch-Site": "same-origin",
+        })
+        self.assertEqual(response.status_code, 200)
+
+        with patch.dict(os.environ, {"PVS_COLAB_PROXY_ORIGIN": ""}):
+            local_only = TestClient(create_app(), base_url="http://127.0.0.1:8000")
+        self.addCleanup(local_only.close)
+        response = local_only.get("/api/health", headers={
+            "Origin": trusted_origin, "Sec-Fetch-Site": "cross-site",
+        })
+        self.assertEqual(response.status_code, 403)
 
     def test_shutdown_returns_restart_command_and_opens_terminal_only_on_request(self):
         from fastapi.testclient import TestClient
