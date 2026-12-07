@@ -18,6 +18,10 @@ class ColabNotebookTests(unittest.TestCase):
         self.assertIn("colab/free-dual-engine", source)
         self.assertIn("PVS_COLAB_PROXY_ORIGIN", source)
         self.assertIn("PVS_DATA_DIR", source)
+        self.assertIn("uv", source)
+        self.assertIn("python install", source)
+        self.assertIn("3.12", source)
+        self.assertIn("COLAB_PYTHON", source)
         markdown = "\n".join(
             "".join(cell.get("source", []))
             for cell in notebook["cells"]
@@ -26,6 +30,19 @@ class ColabNotebookTests(unittest.TestCase):
         self.assertIn("Chatterbox", markdown)
         self.assertIn("OmniVoice", markdown)
         self.assertIn("Drive", markdown)
+        self.assertIn("Python 3.12", markdown)
+
+    def test_setup_and_server_cells_use_managed_interpreter_and_guard_prerequisites(self):
+        path = Path(__file__).resolve().parents[1] / "notebooks" / "Vajin_Colab_Free_Both_Engines.ipynb"
+        notebook = json.loads(path.read_text(encoding="utf-8"))
+        cells = [cell for cell in notebook["cells"] if cell["cell_type"] == "code"]
+        setup = next("".join(cell["source"]) for cell in cells if "scripts/launcher.py" in "".join(cell["source"]))
+        server = next("".join(cell["source"]) for cell in cells if "proxyPort" in "".join(cell["source"]))
+        self.assertIn("str(COLAB_PYTHON)", setup)
+        self.assertIn("WEB_PYTHON", setup)
+        self.assertIn("WEB_PYTHON", server)
+        self.assertIn("not Path(WEB_PYTHON).is_file()", server)
+
 
     def test_notebook_cells_have_real_line_breaks_and_valid_python_syntax(self):
         path = Path(__file__).resolve().parents[1] / "notebooks" / "Vajin_Colab_Free_Both_Engines.ipynb"
