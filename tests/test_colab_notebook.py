@@ -44,6 +44,19 @@ class ColabNotebookTests(unittest.TestCase):
         self.assertIn("not Path(WEB_PYTHON).is_file()", server)
 
 
+    def test_final_cell_does_not_stop_the_server_during_run_all(self):
+        path = Path(__file__).resolve().parents[1] / "notebooks" / "Vajin_Colab_Free_Both_Engines.ipynb"
+        notebook = json.loads(path.read_text(encoding="utf-8"))
+        final_code = next(
+            cell for cell in reversed(notebook["cells"])
+            if cell["cell_type"] == "code"
+        )
+        source = "".join(final_code["source"])
+        self.assertIn("server_process.poll()", source)
+        self.assertNotIn("server_process.terminate()", source)
+        self.assertNotIn("server_process.kill()", source)
+
+
     def test_notebook_cells_have_real_line_breaks_and_valid_python_syntax(self):
         path = Path(__file__).resolve().parents[1] / "notebooks" / "Vajin_Colab_Free_Both_Engines.ipynb"
         notebook = json.loads(path.read_text(encoding="utf-8"))
