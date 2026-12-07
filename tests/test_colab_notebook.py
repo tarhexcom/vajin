@@ -57,6 +57,18 @@ class ColabNotebookTests(unittest.TestCase):
         self.assertNotIn("server_process.kill()", source)
 
 
+    def test_notebook_stops_stale_server_before_replacing_source_and_starting_new_server(self):
+        path = Path(__file__).resolve().parents[1] / "notebooks" / "Vajin_Colab_Free_Both_Engines.ipynb"
+        notebook = json.loads(path.read_text(encoding="utf-8"))
+        code = ["".join(cell["source"]) for cell in notebook["cells"] if cell["cell_type"] == "code"]
+        clone = next(cell for cell in code if "git', 'clone'" in cell)
+        server = next(cell for cell in code if "proxyPort" in cell)
+        self.assertLess(clone.index("'stop'"), clone.index("shutil.rmtree(REPO_DIR)"))
+        self.assertLess(server.index("'stop'"), server.index("server_process = subprocess.Popen"))
+        self.assertIn("stale proxy environment", clone)
+        self.assertIn("newly cloned backend", server)
+
+
     def test_notebook_cells_have_real_line_breaks_and_valid_python_syntax(self):
         path = Path(__file__).resolve().parents[1] / "notebooks" / "Vajin_Colab_Free_Both_Engines.ipynb"
         notebook = json.loads(path.read_text(encoding="utf-8"))
