@@ -34,7 +34,7 @@ class ColabNotebookTests(unittest.TestCase):
             if cell["cell_type"] != "code":
                 continue
             source = "".join(cell.get("source", []))
-            self.assertGreater(source.count("\\n"), 2, f"Code cell {index} is not split into real lines.")
+            self.assertGreater(source.count("\n"), 2, f"Code cell {index} is not split into real lines.")
             compile(source, f"colab-cell-{index}", "exec")
 
 
