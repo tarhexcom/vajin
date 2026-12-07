@@ -102,6 +102,24 @@ class ApiTests(unittest.TestCase):
         })
         self.assertEqual(response.status_code, 200)
 
+        # Colab's top-level link navigation can omit Origin; only a read-only
+        # document GET is accepted in that case.
+        response = client.get("/api/health", headers={
+            "Host": "colab-proxy.example.googleusercontent.com",
+            "Sec-Fetch-Site": "cross-site",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document",
+        })
+        self.assertEqual(response.status_code, 200)
+
+        response = client.post("/api/model/cancel", headers={
+            "Host": "colab-proxy.example.googleusercontent.com",
+            "Sec-Fetch-Site": "cross-site",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document",
+        })
+        self.assertEqual(response.status_code, 403)
+
         response = client.get("/api/health", headers={
             "Origin": "https://attacker.example", "Sec-Fetch-Site": "cross-site",
         })

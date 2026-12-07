@@ -178,7 +178,17 @@ def create_app(request_shutdown=None):
         origin = request.headers.get("origin")
         trusted_colab_origin = bool(colab_proxy_origin) and origin == colab_proxy_origin
         remote = request.headers.get("sec-fetch-site") in {"cross-site", "same-site"}
-        if (remote or (origin and origin != ORIGIN)) and not trusted_colab_origin:
+        # A browser may omit Origin on a top-level GET navigation from the
+        # Colab notebook. Permit only that read-only document request while
+        # the exact Colab proxy origin is configured; writes remain protected.
+        proxy_navigation = (
+            bool(colab_proxy_origin)
+            and request.method in {"GET", "HEAD"}
+            and request.headers.get("sec-fetch-mode") == "navigate"
+            and request.headers.get("sec-fetch-dest") in {"document", "iframe"}
+            and not origin
+        )
+        if (remote or (origin and origin != ORIGIN)) and not (trusted_colab_origin or proxy_navigation):
             return PlainTextResponse("Cross-origin requests are blocked", 403)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             token = request.headers.get("x-studio-token", "")
