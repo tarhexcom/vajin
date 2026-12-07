@@ -27,6 +27,16 @@ class ColabNotebookTests(unittest.TestCase):
         self.assertIn("OmniVoice", markdown)
         self.assertIn("Drive", markdown)
 
+    def test_notebook_cells_have_real_line_breaks_and_valid_python_syntax(self):
+        path = Path(__file__).resolve().parents[1] / "notebooks" / "Vajin_Colab_Free_Both_Engines.ipynb"
+        notebook = json.loads(path.read_text(encoding="utf-8"))
+        for index, cell in enumerate(notebook["cells"]):
+            if cell["cell_type"] != "code":
+                continue
+            source = "".join(cell.get("source", []))
+            self.assertGreater(source.count("\\n"), 2, f"Code cell {index} is not split into real lines.")
+            compile(source, f"colab-cell-{index}", "exec")
+
 
 if __name__ == "__main__":
     unittest.main()
