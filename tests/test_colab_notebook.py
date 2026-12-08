@@ -36,7 +36,7 @@ class ColabNotebookTests(unittest.TestCase):
         path = Path(__file__).resolve().parents[1] / "notebooks" / "Vajin_Colab_Free_Both_Engines.ipynb"
         notebook = json.loads(path.read_text(encoding="utf-8"))
         cells = [cell for cell in notebook["cells"] if cell["cell_type"] == "code"]
-        setup = next("".join(cell["source"]) for cell in cells if "scripts/launcher.py" in "".join(cell["source"]))
+        setup = next("".join(cell["source"]) for cell in cells if "'setup', '--install-only'" in "".join(cell["source"]))
         server = next("".join(cell["source"]) for cell in cells if "proxyPort" in "".join(cell["source"]))
         self.assertIn("str(COLAB_PYTHON)", setup)
         self.assertIn("WEB_PYTHON", setup)
@@ -66,7 +66,7 @@ class ColabNotebookTests(unittest.TestCase):
         self.assertLess(clone.index("'stop'"), clone.index("shutil.rmtree(REPO_DIR)"))
         self.assertLess(server.index("'stop'"), server.index("server_process = subprocess.Popen"))
         self.assertIn("stale proxy environment", clone)
-        self.assertIn("newly cloned backend", server)
+        self.assertIn("just-cloned backend", server)
 
 
     def test_notebook_cells_have_real_line_breaks_and_valid_python_syntax(self):

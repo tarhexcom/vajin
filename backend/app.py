@@ -197,7 +197,7 @@ def create_app(request_shutdown=None):
 
     app = FastAPI(title="Vajin – Persian AI Voice Studio", version=APP_VERSION, lifespan=lifespan, docs_url=None, redoc_url=None)
 
-        @app.middleware("http")
+    @app.middleware("http")
     async def local_only(request: Request, call_next):
         host = request.headers.get("host", "")
         origin = request.headers.get("origin")
