@@ -117,6 +117,60 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/status", headers={"Host": "example.com"}).status_code, 400)
         self.assertEqual(self.client.post("/api/model/cancel").status_code, 403)
 
+    def test_hugging_face_space_host_and_origin_are_trusted_exactly(self):
+        from fastapi.testclient import TestClient
+        from backend.app import create_app
+
+        space_host = "private-vajin.hf.space"
+        with patch.dict(os.environ, {"PVS_PUBLIC_HOST": space_host}):
+            client = TestClient(create_app(), base_url="http://127.0.0.1:8000")
+        self.addCleanup(client.close)
+
+        response = client.get("/api/health", headers={
+            "Host": space_host,
+            "Sec-Fetch-Site": "none",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document",
+        })
+        self.assertEqual(response.status_code, 200)
+
+        response = client.get("/api/status", headers={
+            "Host": space_host,
+            "Origin": f"https://{space_host}",
+            "Sec-Fetch-Site": "same-origin",
+        })
+        self.assertEqual(response.status_code, 200)
+
+        response = client.get("/api/health", headers={
+            "Host": space_host,
+            "Origin": "https://attacker.example",
+            "Sec-Fetch-Site": "cross-site",
+        })
+        self.assertEqual(response.status_code, 403)
+
+        response = client.get("/api/health", headers={
+            "Host": "attacker.example",
+            "Origin": f"https://{space_host}",
+        })
+        self.assertEqual(response.status_code, 400)
+
+        response = client.post("/api/model/cancel", headers={
+            "Host": space_host,
+            "Origin": f"https://{space_host}",
+            "Sec-Fetch-Site": "same-origin",
+        })
+        self.assertEqual(response.status_code, 403)
+
+    def test_hugging_face_space_host_uses_platform_builtin_variable(self):
+        from fastapi.testclient import TestClient
+        from backend.app import create_app
+
+        with patch.dict(os.environ, {"PVS_PUBLIC_HOST": "", "HF_SPACE_HOST": "private-vajin.hf.space"}):
+            client = TestClient(create_app(), base_url="http://127.0.0.1:8000")
+        self.addCleanup(client.close)
+        response = client.get("/api/health", headers={"Host": "private-vajin.hf.space"})
+        self.assertEqual(response.status_code, 200)
+
     def test_colab_proxy_origin_is_opt_in_and_exact(self):
         from fastapi.testclient import TestClient
         from backend.app import create_app

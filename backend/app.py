@@ -143,6 +143,30 @@ def create_app(request_shutdown=None):
     colab_proxy_origin = colab_proxy_origin if colab_proxy_valid else ""
     colab_proxy_host = proxy_parts.netloc if colab_proxy_valid else ""
 
+    raw_space_host = (
+        os.environ.get("PVS_PUBLIC_HOST")
+        or os.environ.get("HF_SPACE_HOST")
+        or os.environ.get("SPACE_HOST", "")
+    ).split(",", 1)[0].strip().lower()
+    space_public_host = ""
+    if raw_space_host:
+        try:
+            space_parts = urlsplit("//" + raw_space_host)
+            if (
+                space_parts.netloc == raw_space_host
+                and space_parts.hostname
+                and not space_parts.username
+                and not space_parts.password
+                and space_parts.path in {"", "/"}
+                and not space_parts.query
+                and not space_parts.fragment
+                and ":" not in raw_space_host
+            ):
+                space_public_host = space_parts.hostname.lower()
+        except ValueError:
+            space_public_host = ""
+    space_public_origin = f"https://{space_public_host}" if space_public_host else ""
+
     pending = Storage(data_directory())
     model = Provisioner(pending.path / "models")
     # Keep executable OmniVoice virtual environments on the local runtime when
@@ -173,7 +197,7 @@ def create_app(request_shutdown=None):
 
     app = FastAPI(title="Vajin – Persian AI Voice Studio", version=APP_VERSION, lifespan=lifespan, docs_url=None, redoc_url=None)
 
-    @app.middleware("http")
+        @app.middleware("http")
     async def local_only(request: Request, call_next):
         host = request.headers.get("host", "")
         origin = request.headers.get("origin")
@@ -182,20 +206,14 @@ def create_app(request_shutdown=None):
         fetch_dest = request.headers.get("sec-fetch-dest", "")
         local_hosts = {f"127.0.0.1:{PORT}", "127.0.0.1", f"localhost:{PORT}", "localhost"}
         trusted_colab_origin = bool(colab_proxy_origin) and origin == colab_proxy_origin
+        trusted_space_origin = bool(space_public_origin) and origin == space_public_origin
+        space_host_allowed = bool(space_public_host) and host.lower() in {
+            space_public_host, f"{space_public_host}:{PORT}"
+        }
 
-        # Google Colab's port proxy can rewrite Host to a loopback authority
-        # whose port differs from PVS_PORT. Accept loopback hostnames with any
-        # port only when this exact Colab session has explicitly configured
-        # PVS_COLAB_PROXY_ORIGIN. Do not trust arbitrary remote Host values.
         host_name = host.rsplit(":", 1)[0].strip("[]").lower() if host.count(":") <= 1 else host.lower()
-        colab_loopback_host = (
-            bool(colab_proxy_origin)
-            and host_name in {"127.0.0.1", "localhost"}
-        )
+        colab_loopback_host = bool(colab_proxy_origin) and host_name in {"127.0.0.1", "localhost"}
 
-        # A browser may omit Origin on the initial top-level navigation or on
-        # same-origin fetches. Such requests are only trusted in the Colab
-        # session and still pass the normal token requirement for write methods.
         proxy_navigation = (
             bool(colab_proxy_origin)
             and request.method in {"GET", "HEAD"}
@@ -208,6 +226,12 @@ def create_app(request_shutdown=None):
             and fetch_site == "same-origin"
             and not origin
         )
+        space_safe_read = (
+            space_host_allowed
+            and request.method in {"GET", "HEAD", "OPTIONS"}
+            and not origin
+            and fetch_site in {"", "none", "same-origin", "same-site"}
+        )
         host_allowed = (
             host in local_hosts
             or (bool(colab_proxy_host) and host == colab_proxy_host)
@@ -215,13 +239,13 @@ def create_app(request_shutdown=None):
             or colab_loopback_host
             or proxy_navigation
             or proxy_same_origin_fetch
+            or space_host_allowed
+            or trusted_space_origin
         )
         if not host_allowed:
-            # Log only to the private Colab runtime log for diagnosis; do not
-            # echo internal proxy headers back to the browser.
-            if colab_proxy_origin:
+            if colab_proxy_origin or space_public_host:
                 print(
-                    "Rejected Colab Host:",
+                    "Rejected request host/origin:",
                     repr(host),
                     "| Origin:",
                     repr(origin),
@@ -236,7 +260,12 @@ def create_app(request_shutdown=None):
             return PlainTextResponse("Invalid host", 400)
 
         remote = fetch_site in {"cross-site", "same-site"}
-        if (remote or (origin and origin != ORIGIN)) and not (trusted_colab_origin or proxy_navigation):
+        allowed_origins = {ORIGIN}
+        if space_public_origin:
+            allowed_origins.add(space_public_origin)
+        if (remote or (origin and origin not in allowed_origins)) and not (
+            trusted_colab_origin or proxy_navigation or trusted_space_origin or space_safe_read
+        ):
             return PlainTextResponse("Cross-origin requests are blocked", 403)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             token = request.headers.get("x-studio-token", "")

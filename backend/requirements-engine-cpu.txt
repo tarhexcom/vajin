@@ -1,0 +1,6 @@
+chatterbox-tts==0.1.7
+numpy==1.26.4
+soundfile==0.13.1
+num2fawords==1.1
+resemble-perth==1.0.1
+setuptools==80.9.0
