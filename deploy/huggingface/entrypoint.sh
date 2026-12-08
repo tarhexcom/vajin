@@ -11,7 +11,7 @@ if [ -z "\${PVS_PUBLIC_HOST:-}" ]; then
   exit 1
 fi
 case "$PVS_PUBLIC_HOST" in
-  *://*|*/*|*\\?*|*\\#*|*\\**)
+  *://*|*/*|*'?'*|*'#'*|*'*'*)
     echo "ERROR: PVS_PUBLIC_HOST must be one exact hostname without scheme, path, wildcard, or query." >&2
     exit 1
     ;;

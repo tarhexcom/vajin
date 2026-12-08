@@ -45,6 +45,7 @@ ENV PYTHONUNBUFFERED=1 \
     PVS_ENGINE_ENV=/opt/vajin-engines/chatterbox \
     PVS_ENGINE_REQUIREMENTS=/app/backend/requirements-engine-cpu.txt \
     PVS_ENGINE_PREINSTALLED=1 \
+    PVS_OMNIVOICE_ALLOWED_RUNTIME=onnx \
     PVS_OMNIVOICE_RUNTIME_DIR=/opt/vajin-engines/omnivoice
 
 RUN apt-get update && apt-get install -y --no-install-recommends \

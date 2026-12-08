@@ -240,7 +240,6 @@ def create_app(request_shutdown=None):
             or proxy_navigation
             or proxy_same_origin_fetch
             or space_host_allowed
-            or trusted_space_origin
         )
         if not host_allowed:
             if colab_proxy_origin or space_public_host:
