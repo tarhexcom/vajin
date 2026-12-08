@@ -6,8 +6,10 @@ import sys
 import threading
 from pathlib import Path
 
-REQUIREMENTS = Path(__file__).with_name("requirements-engine.txt")
-ENGINE_ENV = REQUIREMENTS.parents[1] / ".venv"
+REQUIREMENTS = Path(os.environ.get(
+    "PVS_ENGINE_REQUIREMENTS", Path(__file__).with_name("requirements-engine.txt")
+)).expanduser()
+ENGINE_ENV = Path(os.environ.get("PVS_ENGINE_ENV", Path(__file__).resolve().parents[1] / ".venv")).expanduser()
 ENGINE_PYTHON = ENGINE_ENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 # Compressed download estimates for a fresh environment using standard PyPI
 # packages. Working space includes expanded wheels and pip's build/cache files.
@@ -47,8 +49,9 @@ class Runtime:
             if install:
                 if not ENGINE_PYTHON.is_file():
                     subprocess.run([sys.executable, "-m", "venv", str(ENGINE_ENV)], check=True, timeout=90)
-                subprocess.run([str(ENGINE_PYTHON), "-m", "pip", "install", "-r", str(REQUIREMENTS)],
-                               check=True, timeout=3600)
+                if os.environ.get("PVS_ENGINE_PREINSTALLED") != "1":
+                    subprocess.run([str(ENGINE_PYTHON), "-m", "pip", "install", "-r", str(REQUIREMENTS)],
+                                   check=True, timeout=3600)
             elif not ENGINE_PYTHON.is_file():
                 self.job = {"state": "missing", "devices": []}
                 return

@@ -1,3 +1,14 @@
+---
+title: Vajin – Persian AI Voice Studio
+emoji: 🎙️
+colorFrom: green
+colorTo: yellow
+sdk: docker
+app_port: 7860
+suggested_hardware: cpu-basic
+pinned: false
+---
+
 # Vajin – Persian AI Voice Studio
 
 **Give words a voice.**

@@ -144,6 +144,9 @@ class OmniProvisioner(Provisioner):
         if not self.prefix and system == "Windows" and machine in {"arm64", "aarch64"}:
             self.supported = False
         self.device = "mps" if self.runtime == "torch" and apple_silicon else "cpu"
+        allowed_runtime = os.environ.get("PVS_OMNIVOICE_ALLOWED_RUNTIME", "").strip().lower()
+        if allowed_runtime and self.runtime != allowed_runtime:
+            self.supported = False
         files = {**ONNX_FILES, "lm.onnx": size} if self.prefix else OFFICIAL_FILES
         if self.runtime == "mlx":
             self.supported = self.supported and apple_silicon
