@@ -48,6 +48,9 @@ jobs:
           PVS_MANAGED_PYTHON: '1'
         shell: cmd
         run: call setup.bat --install-only
+      - name: Set up Vajin on Linux
+        if: runner.os == 'Linux'
+        run: python scripts/launcher.py setup --install-only
       - run: python -m pip install -r backend/requirements.txt httpx2 pip-audit
       - run: python -m pip_audit -r backend/requirements.txt
       - run: python -m unittest discover -s tests -v
