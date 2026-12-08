@@ -93,8 +93,9 @@ class ApiTests(unittest.TestCase):
         from backend.app import create_app
 
         space_host = "private-vajin.hf.space"
-        with patch.dict(os.environ, {"PVS_PUBLIC_HOST": space_host}):
-            client = TestClient(create_app(), base_url="http://127.0.0.1:8000")
+        with tempfile.TemporaryDirectory() as data_dir:
+            with patch.dict(os.environ, {"PVS_PUBLIC_HOST": space_host, "PVS_DATA_DIR": data_dir}):
+                client = TestClient(create_app(), base_url="http://127.0.0.1:8000")
         self.addCleanup(client.close)
 
         response = client.get("/api/health", headers={
@@ -136,8 +137,9 @@ class ApiTests(unittest.TestCase):
         from fastapi.testclient import TestClient
         from backend.app import create_app
 
-        with patch.dict(os.environ, {"PVS_PUBLIC_HOST": "", "HF_SPACE_HOST": "private-vajin.hf.space"}):
-            client = TestClient(create_app(), base_url="http://127.0.0.1:8000")
+        with tempfile.TemporaryDirectory() as data_dir:
+            with patch.dict(os.environ, {"PVS_PUBLIC_HOST": "", "HF_SPACE_HOST": "private-vajin.hf.space", "PVS_DATA_DIR": data_dir}):
+                client = TestClient(create_app(), base_url="http://127.0.0.1:8000")
         self.addCleanup(client.close)
         response = client.get("/api/health", headers={"Host": "private-vajin.hf.space"})
         self.assertEqual(response.status_code, 200)

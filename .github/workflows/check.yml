@@ -20,6 +20,8 @@ jobs:
             name: macos-arm64
           - os: windows-2022
             name: windows-x64
+          - os: ubuntu-22.04
+            name: linux-x64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
