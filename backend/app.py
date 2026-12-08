@@ -8,6 +8,7 @@ import sys
 import wave
 from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -126,6 +127,32 @@ def open_restart_terminal(system: str) -> bool:
 
 
 def create_app(request_shutdown=None):
+    # Hugging Face injects HF_SPACE_HOST. PVS_PUBLIC_HOST is an optional
+    # exact-host override for custom Space domains.
+    raw_space_host = (
+        os.environ.get("PVS_PUBLIC_HOST")
+        or os.environ.get("HF_SPACE_HOST")
+        or os.environ.get("SPACE_HOST", "")
+    ).split(",", 1)[0].strip().lower()
+    space_public_host = ""
+    if raw_space_host:
+        try:
+            parts = urlsplit("//" + raw_space_host)
+            if (
+                parts.netloc == raw_space_host
+                and parts.hostname
+                and not parts.username
+                and not parts.password
+                and parts.path in {"", "/"}
+                and not parts.query
+                and not parts.fragment
+                and ":" not in raw_space_host
+            ):
+                space_public_host = parts.hostname.lower()
+        except ValueError:
+            space_public_host = ""
+    space_public_origin = f"https://{space_public_host}" if space_public_host else ""
+
     pending = Storage(data_directory())
     model = Provisioner(pending.path / "models")
     omni_variants = {key: OmniProvisioner(pending.path / "models" / key, key, pending.path / "omnivoice-runtimes")
@@ -153,11 +180,28 @@ def create_app(request_shutdown=None):
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
-        if request.headers.get("host") not in {f"127.0.0.1:{PORT}", "127.0.0.1"}:
-            return PlainTextResponse("Invalid host", 400)
+        host = request.headers.get("host", "").lower()
         origin = request.headers.get("origin")
-        remote = request.headers.get("sec-fetch-site") in {"cross-site", "same-site"}
-        if remote or (origin and origin != ORIGIN):
+        fetch_site = request.headers.get("sec-fetch-site", "")
+        local_hosts = {f"127.0.0.1:{PORT}", "127.0.0.1", f"localhost:{PORT}", "localhost"}
+        space_host_allowed = bool(space_public_host) and host in {
+            space_public_host, f"{space_public_host}:{PORT}"
+        }
+        trusted_space_origin = bool(space_public_origin) and origin == space_public_origin
+
+        # Require the exact Space Host; an Origin header alone never authorizes
+        # a different Host. The HTTPS Origin is trusted only for this hostname.
+        if host not in local_hosts and not space_host_allowed:
+            if space_public_host:
+                print("Rejected request Host:", repr(host), "| Origin:", repr(origin), flush=True)
+            return PlainTextResponse("Invalid host", 400)
+
+        allowed_origins = {ORIGIN}
+        if space_public_origin:
+            allowed_origins.add(space_public_origin)
+        remote = fetch_site in {"cross-site", "same-site"}
+        trusted_space_request = space_host_allowed and (not origin or trusted_space_origin)
+        if (remote or (origin and origin not in allowed_origins)) and not trusted_space_request:
             return PlainTextResponse("Cross-origin requests are blocked", 403)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             token = request.headers.get("x-studio-token", "")
